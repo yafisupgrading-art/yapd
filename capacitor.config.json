@@ -1,0 +1,9 @@
+{
+  "appId": "app.ppl.workout",
+  "appName": "PPL Workout",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#1A0A06"
+  }
+}

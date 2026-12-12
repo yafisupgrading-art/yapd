@@ -1,0 +1,75 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Put the web files in www/
+        run: mkdir -p www && cp index.html www/index.html
+
+      - name: Generate the iOS project
+        run: npx cap add ios
+
+      - name: Apply app icon
+        run: find ios -name 'AppIcon-512@2x.png' -exec cp icon.png {} \;
+
+      - name: Force dark UI (light status bar text)
+        run: |
+          PLIST=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :UIUserInterfaceStyle string Dark" "$PLIST" \
+            || /usr/libexec/PlistBuddy -c "Set :UIUserInterfaceStyle Dark" "$PLIST"
+
+      - name: Build (unsigned)
+        run: |
+          xcodebuild \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Package IPA
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          echo "Packaging $APP_PATH"
+          mkdir -p ipa/Payload
+          cp -R "$APP_PATH" ipa/Payload/
+          (cd ipa && zip -qry ../PPL-Workout.ipa Payload)
+          ls -lh PPL-Workout.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PPL-Workout-ipa
+          path: PPL-Workout.ipa
+
+      - name: Publish to the "latest" release (direct .ipa download)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest PPL-Workout.ipa \
+            --title "Latest build" \
+            --notes "Unsigned IPA. Import it in LiveContainer."
